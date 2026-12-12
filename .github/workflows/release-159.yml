@@ -1,0 +1,25 @@
+name: Publish JingJing 1.59
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-159.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify APK and publish v1.59
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          apk=JingJing-Library-1.59.apk
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/git/blobs/0ec7903ebbc90aa118cf8cb3c2a5f8ceba6c7b72" > "$apk"
+          echo "5dc4c46dff852b3bae28f0580f858b28b346f29efb4eb96d057b6a79fa306ccf  $apk" | sha256sum -c -
+          gh release create v1.59 "$apk" --target "$GITHUB_SHA" --title '鲸鲸 1.59' --notes '恢复跳转 UC 提交磁力链接，保留内置网盘播放和长按加速。可直接覆盖安装 1.57、1.58 同签名原版。' --latest
+          gh release download v1.59 --pattern "$apk" --dir verify
+          cmp "$apk" "verify/$apk"
