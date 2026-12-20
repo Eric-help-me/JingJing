@@ -1,0 +1,37 @@
+name: Publish JingJing 1.80
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-180.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          apk=JingJing-Library-1.80.apk
+          for oid in 09ba5c361bca29c9348b80d43e2c40c3f82cc1f0 0bf4f495a0165f87373977020ddbf6388e5e6d19; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/git/blobs/$oid" > "$oid"
+            test "$(git hash-object "$oid")" = "$oid"
+          done
+          cat 09ba5c361bca29c9348b80d43e2c40c3f82cc1f0 0bf4f495a0165f87373977020ddbf6388e5e6d19 > "$apk"
+          echo '99198b4f845ae59202ba0a9030ec1d43ff189d66b2fec9d31af19d60bd350c8e  JingJing-Library-1.80.apk' | sha256sum -c -
+      - name: Publish and verify download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          apk=JingJing-Library-1.80.apk
+          gh release create v1.80 "$apk" --target "$GITHUB_SHA" --title '鲸鲸 1.80' --notes '改进 FALENO、PRESTIGE 剧照解析，打开详情时自动复查旧索引。图片加载失败时保留当前位置，支持单张重试。可直接覆盖安装同签名原版，无需清空应用数据。' --latest
+          gh release download v1.80 --pattern "$apk" --dir verify
+          cmp "$apk" "verify/$apk"
+          gh release view v1.80 --json url,assets --jq '{url,files:[.assets[].name]}'
