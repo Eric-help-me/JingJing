@@ -1,0 +1,43 @@
+name: Publish JingJing 1.86
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-186.yml']
+permissions:
+  contents: write
+concurrency:
+  group: jingjing-release-186
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APK: JingJing-Library-1.86.apk
+      SHA256: 3d7c7190702e0ec9c15082760e200ca97667683f794096f309e76b0deda9672c
+    steps:
+      - name: Assemble and verify signed Android package
+        run: |
+          set -euo pipefail
+          : > "$APK"
+          for oid in 4b86ba8b626946e979d2e2168b5e3d46890e2abe f88f4bc034a7fa87b7879dc738fe3d6b5bd05f53 9d2d872fa00bd246641e192fbf9334df1db3a1e4 14bef871c79dd17ef0c03b00b33231c4a9d43e87 c3d300017ec5a9da75aa695ef32d4725e03b7e1b 0548506716a137f03d7004eb8d4e315163312e71 cb7137202665b0e4cf44f3c288a64ff7823a7db4 4645c02f629fbf8936b1112118d0b3f75b473629 d4543241c7f5a49e367fa745d9517ea9e8f75a72 9c3cb007e17d2eac1311b3111a62152e86abb4f2 a118c8f32ae608b9e07343f1cf1a8a57a8bb6e67 efcc9eca15884508a9e19570190ee7bf42e468e3 1982ef567f9befa6945c514300fb42f5cf9d97ba 6343d223ea2784604408d539d4b0d9f2a9179df9 dab5f6a84d03371acf95f7f87a0f86ba11dffa5c c8678f4140c8adb79c78ae3f5c21a13dc86a10a6 369a1d01b96873aa7e7b55eee75d88f7e8d392a5 a1d8b2093362fb7a286e56f18b94ca8841bb9ad6 e276853768d9fd4ff8e90afd7711b93ca4c94d2c 3c425c377489d64738608e24847433c7593ee531 d95f010f4b206f6bc748edef286b45e65dc4be0d 5183d1ed988738729a5794eba27778890dae64f0 93d70d121e6948b5146be8e9db5ea5868daf68a1 1bb7ee9b4c874b7a49c91be723b29534059448da 773b04a54a0bafee0253cd0b8a3a672395e75fdb 7d041bb995f0621491a5f268611519e85eeee118 224d62235d7aaa2f275ab7bde5601577abf93918 2a034ef7054d14fda43ca816ed4b492389aedb08; do
+            for attempt in 1 2 3; do
+              if gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/git/blobs/$oid" > part && [ "$(git hash-object part)" = "$oid" ]; then break; fi
+              sleep "$((2*attempt))"
+            done
+            test "$(git hash-object part)" = "$oid"
+            cat part >> "$APK"
+          done
+          echo "$SHA256  $APK" | sha256sum -c -
+      - name: Publish official APK and verify release asset
+        run: |
+          set -euo pipefail
+          if ! gh release view v1.86 >/dev/null 2>&1; then
+            gh release create v1.86 "$APK" --target "$GITHUB_SHA" --title '鲸鲸 1.86' --notes '换用黑白小鲸鱼图标，同步更新桌面与启动画面。延续 1.85 的以图搜图与本地索引功能。可直接覆盖安装同签名的官方版本，无需卸载或清空数据。' --latest
+          fi
+          gh release download v1.86 --pattern "$APK" --dir verify
+          cmp "$APK" "verify/$APK"
+          gh release view v1.86 --json url,assets --jq '{url,files:[.assets[]|{name,size,digest}]}'
