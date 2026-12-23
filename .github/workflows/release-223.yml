@@ -1,0 +1,54 @@
+name: Publish JingJing 2.23
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-223.yml']
+permissions:
+  contents: write
+concurrency:
+  group: jingjing-release-223
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APK: JingJing-Night-2.23.apk
+      SHA256: afb3bc4d69d7b5fe1e1b3ffa80be870497aac55a7a9ddaa0f32916a657c9598e
+    steps:
+      - name: Assemble and verify signed Android package
+        run: |
+          set -euo pipefail
+          : > "$APK"
+          gh release download v1.87 --pattern 'JingJing-Library-1.87.apk' --output old.apk
+          echo 'd82496f3c23795c0942055cdbbb8203ef244527936422720692bb6dee2f88f6d  old.apk' | sha256sum -c -
+          oid=dd6954a6a8bc2f430d668428f0e526abab7e17ad
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/git/blobs/$oid" > part
+          test "$(git hash-object part)" = "$oid"
+          python3 - <<'PY'
+          import lzma,struct,os
+          from pathlib import Path
+          base=Path('old.apk').read_bytes()
+          delta=lzma.decompress(Path('part').read_bytes())
+          pos=0
+          with open(os.environ['APK'],'wb') as out:
+              while pos<len(delta):
+                  length,offset,count=struct.unpack_from('<III',delta,pos)
+                  pos+=12
+                  out.write(delta[pos:pos+length])
+                  pos+=length
+                  out.write(base[offset:offset+count])
+          PY
+          echo "$SHA256  $APK" | sha256sum -c -
+      - name: Publish official APK and verify release asset
+        run: |
+          set -euo pipefail
+          if ! gh release view v2.23 >/dev/null 2>&1; then
+            gh release create v2.23 "$APK" --target "$GITHUB_SHA" --title '鲸鲸 2.23 夜场版' --notes '夜场版加入心情选片、片架打灯、深流月份带和共演星图，优化封面预加载、主题色和减弱动效体验。' --latest
+          fi
+          gh release download v2.23 --pattern "$APK" --dir verify
+          cmp "$APK" "verify/$APK"
+          gh release view v2.23 --json url,assets --jq '{url,files:[.assets[]|{name,size,digest}]}'
