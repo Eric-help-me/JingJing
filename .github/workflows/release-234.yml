@@ -1,0 +1,58 @@
+name: Publish JingJing 2.34
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-234.yml']
+permissions:
+  contents: write
+concurrency:
+  group: jingjing-release-234
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APK: JingJing-Night-2.34.apk
+      SHA256: 7962f9da6fa0f16cb83232306c8f3d84494a9b87a3c838f9aad8efb2746f5a06
+    steps:
+      - name: Assemble and verify signed Android package
+        run: |
+          set -euo pipefail
+          : > "$APK"
+          gh release download v2.23 --pattern 'JingJing-Night-2.23.apk' --output old.apk
+          echo 'afb3bc4d69d7b5fe1e1b3ffa80be870497aac55a7a9ddaa0f32916a657c9598e  old.apk' | sha256sum -c -
+          : > part
+          for oid in 751a67040f85da4ce563d6a4ec7d82c5ace9bafc aedbaa789e2cfc45598c777bf7cf65ada7cf1e25 f813b11679909775ea59f6b5fed9f786a3ce440c 0cf7e8991b669e40dcd6f961e087430e9b1f5db6 42f88f8dd99b4ba86af02bb51e369cd4943a0ba3 06ff0c030adef3f121aac38f09f1b9a4fd09e584 9a17d4d4e5642794fcc9620e4ccbf1a12e567a8b 6b22b15685a55c34267f5785bb97d648b90bd6e8 f2d8589c7db26483d12a42dc816a31007b8399d2 046c880ba98b0faa1c13e59459cfa1bea010b886 99468fb30603ac6f3b79ff622d3127adb1091b92 0185a467e06cf86baa25e2e4886329c9c1179879 10ab33d79f15d483304687d5e23b9575eb14df47 f3fafcd1797b9bf8808c53b8533e53e5e61620cd 789c91b777eaaaa52bf708cc3e09be3224109464 1562a4c2102cd5dbc1ca51d2ddf8f76687e2ed4a 9fb476b3a9c503c3fd3060d554f5ddedb17d50d2 421804c30df408ccb5259aa75dd1b33f91f09e80 7527bc827738c3786a1a193be85f5d315c1dd120 a012e3e836d28f081dfabdcaaf0cdca1fbe3d773 d0d186df8052df812c7952f10062f914042dfff0 6521be7d696bb07733d280b3b857a7fc67653123 62c1b6b96a4ca511bc166d2db5a2b920cf480a47 df16e0e079a0c0b545b5da36dcc1d0b9ce678f41; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/git/blobs/$oid" > chunk
+            test "$(git hash-object chunk)" = "$oid"
+            cat chunk >> part
+          done
+          echo '3d5ba73bd63e485916940645decadb3abdaa51a3a5cf62bc03167345d91984f7  part' | sha256sum -c -
+          python3 - <<'PY'
+          import lzma,struct,os
+          from pathlib import Path
+          base=Path('old.apk').read_bytes()
+          delta=lzma.decompress(Path('part').read_bytes())
+          pos=0
+          with open(os.environ['APK'],'wb') as out:
+              while pos<len(delta):
+                  length,offset,count=struct.unpack_from('<III',delta,pos)
+                  pos+=12
+                  out.write(delta[pos:pos+length])
+                  pos+=length
+                  out.write(base[offset:offset+count])
+          PY
+          echo "$SHA256  $APK" | sha256sum -c -
+      - name: Publish official APK and verify release asset
+        run: |
+          set -euo pipefail
+          if ! gh release view v2.34 >/dev/null 2>&1; then
+            gh release create v2.34 "$APK" --target "$GITHUB_SHA" --title '鲸鲸 2.34 夜场版' --notes '深流封面放大，筛选后按月双列连续浏览，未筛选时保留横滑。扩展角色、人物属性、情境和服装筛选。' --latest
+          fi
+          gh release download v2.34 --pattern "$APK" --dir verify
+          cmp "$APK" "verify/$APK"
+          gh release view v2.34 --json url,assets --jq '{url,files:[.assets[]|{name,size,digest}]}'
