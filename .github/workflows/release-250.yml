@@ -1,0 +1,71 @@
+name: Publish JingJing 2.50
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-250.yml']
+permissions:
+  contents: write
+concurrency:
+  group: jingjing-release-250
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'Eric-help-me/JingJing' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APK: JingJing-Night-2.50.apk
+      SHA256: 84c6f13212daf12d5f31e45432afd49b06a0779fd0c23dd605620eca5de5ace0
+    steps:
+      - name: Assemble and verify the signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          : > "$APK"
+          while read -r oid; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/git/blobs/$oid" > chunk
+            test "$(git hash-object chunk)" = "$oid"
+            cat chunk >> "$APK"
+          done <<'BLOBS'
+          13750d9d8504db313bbebefac365bf43b9a8ed13
+          ad514565da58bf56a4b68a23df35958c0dcfe09d
+          2c5a171f40a2a680cc18028f3902909a6eefd854
+          8d770eef7f35fbeb46e02cb0520f784f60dd8847
+          91e830f579349e324d19c6ba2f475273580e9446
+          240afd7edf9bc04aad51dfcefda404fac908b50d
+          c7a584b86f8f441dd61c7676d0181923904c9b45
+          88b8fe8328e24e87e7f430123e0adb1424d9f65d
+          5a4a8c645e708b2c5478030bd03b9bdda9a217ad
+          2454a61d580e8760a77dd290ad6dd1086f7c0af6
+          784d5ac2fd82e862f01472f1c94892c7a20762d8
+          9d7a28d498e5155fe802453e65c78cf34d430a4e
+          fa9f44f3d4026efa4b3e34229b34267be1f18f77
+          4b41868e2d94cc5e6ce42b4d46763f5604b445b0
+          b95f1cfa7fad97df98f40dfa75219dfefd61be80
+          27669f5e52848909d78466aecf6497a2112bb63b
+          7adeb341c2a882929251e855785436fd06f0213d
+          8b14201d5a941da94192af6a14360ba719b83ee4
+          3286ddaf473d4bfa81fea636fdfeece779826338
+          130834f8d5d3a5cc1fd1a18b122828b472c2db29
+          4d411d9d29523546f4997c2a44c819feb1968e51
+          b691d98f3de8c6f5a66e6acba623d2bafeef5555
+          1a3b280a0a3e4249f3d960bcf58ee89f370b0bf5
+          2f08a397375abae8a538f5111d4de76bd78fac3b
+          70a4be6d8f45366293f215b2fb1ab1361b90e3a2
+          51390246c2dfedad497b31f3c97ca2c3a8735ced
+          BLOBS
+          test "$(stat -c %s "$APK")" = 12468071
+          echo "$SHA256  $APK" | sha256sum --check
+      - name: Publish v2.50 and compare the downloaded release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view v2.50 >/dev/null 2>&1; then
+            gh release create v2.50 "$APK" --target "$GITHUB_SHA" --title '鲸鲸 2.50 夜场版' --notes '精简「选择资源」面板，移除底部来源栏，保留复制链接、发到迅雷和发到 UC。搜索渠道与去重逻辑保持不变。' --latest
+          fi
+          gh release download v2.50 --pattern "$APK" --dir verify
+          cmp "$APK" "verify/$APK"
+          sha256sum "verify/$APK"
+          gh release view v2.50 --json url,assets,isDraft,isPrerelease --jq '{url,isDraft,isPrerelease,files:[.assets[]|{name,size,digest,url}]}'
