@@ -1,0 +1,83 @@
+name: Publish JingJing 2.53
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-253.yml']
+permissions:
+  contents: write
+concurrency:
+  group: jingjing-release-253
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'Eric-help-me/JingJing' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APK: JingJing-Night-2.53.apk
+      SHA256: d66adc2fd4dd0a8cad6569bfb076d559dfb2c417e50d4fe3785382429fe73544
+    steps:
+      - name: Assemble and verify the signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          : > "$APK"
+          while read -r oid; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/git/blobs/$oid" > chunk
+            test "$(git hash-object chunk)" = "$oid"
+            cat chunk >> "$APK"
+          done <<'BLOBS'
+          d0f367eccc346903b173b72cdf52715543640ab5
+          10f0cf7bcc0967aa9b8bcd5bd9c3d07cee9db146
+          c0d5331135a08da2e0f9398bdda24863c1bace10
+          9ce59e52887144b0e63b68b4d99dcafcfd1f3dd1
+          991908ece4d801ca23395862f22d29abd8b41d82
+          64503ef73b7f5b8ae42bcb993349787d17332912
+          d59161c0a549907f8bf14add5dca6b4610979e28
+          938495ee27cf0877128ecf4dc71149da7d8071bc
+          619a6acd5939bc5ca5bce2b749a8b3f70e1c4466
+          d5c3329357c51e4a910f266c584791bfc9635f20
+          b1357282de4668c39a9a6a9bd4f6838673023507
+          8d0a95df770614cab6040fb0ca23e1ecfb132627
+          8ba1189f0180d364bfb961137c575fb8dcab8417
+          b81218653fad8af4ffc21f25245153933110a7fa
+          685783143b68cd9caed8f7aa4b4cdf6add34daf7
+          48267bc1ff5dd8062946699b39203d6913e34055
+          dd0b2869ea40ef04327bbe3052fd39f75915a9fb
+          f617ad5d151f7f498c40518a5650fed6eb341ded
+          1207a7dcac28709c3b94f8cb98d409d61f9a3812
+          58969834cd0654b66c23a1dbabf3acb5f7f2cd58
+          cbff434744d0b4911a4bd30a7252a6cbd03cac53
+          8ace2f7d1cd47945897edc90937e5672e08bcd5e
+          1a3b280a0a3e4249f3d960bcf58ee89f370b0bf5
+          2f08a397375abae8a538f5111d4de76bd78fac3b
+          70a4be6d8f45366293f215b2fb1ab1361b90e3a2
+          e603a8f6552feedb401026200491afca0c4d4da5
+          BLOBS
+          test "$(stat -c %s "$APK")" = 12460381
+          echo "$SHA256  $APK" | sha256sum --check
+      - name: Publish v2.53 and compare the downloaded release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          正式版 2.53 包含 2.52 的修复。可直接覆盖安装同签名的旧正式版。
+
+          - 人物页后台更新时保留列表、头像和滚动位置。
+          - 修复「选择资源」关闭按钮显示成黑色圆块的问题。
+          - 联网翻译独立于助手搜索的关键词过滤。支持流式返回的预设服务可先显示片名译文，再显示完整简介。
+          - 增加等待、超时和限流提示。联网翻译会将作品标题和简介发送给所选 AI 服务，结果取决于服务端。
+
+          APK SHA-256
+          `d66adc2fd4dd0a8cad6569bfb076d559dfb2c417e50d4fe3785382429fe73544`
+          NOTES
+          if ! gh release view v2.53 >/dev/null 2>&1; then
+            gh release create v2.53 "$APK" --target "$GITHUB_SHA" --title '鲸鲸 2.53 夜场版' --notes-file notes.md --latest
+          fi
+          gh release download v2.53 --pattern "$APK" --dir verify
+          cmp "$APK" "verify/$APK"
+          sha256sum "verify/$APK"
+          gh release view v2.53 --json url,assets,isDraft,isPrerelease --jq '{url,isDraft,isPrerelease,files:[.assets[]|{name,size,digest,url}]}'
+          gh release view v2.53 --json isDraft,isPrerelease,assets | jq -e --arg apk "$APK" '(.isDraft == false) and (.isPrerelease == false) and any(.assets[]; .name == $apk and .size == 12460381)'
